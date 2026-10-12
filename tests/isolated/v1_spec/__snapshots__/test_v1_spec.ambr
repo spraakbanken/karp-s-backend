@@ -293,7 +293,7 @@
           'title': 'ResourceField',
           'type': 'object',
         }),
-        'SearchResult': dict({
+        'SearchResultV1': dict({
           'properties': dict({
             'hits': dict({
               'items': dict({
@@ -819,7 +819,7 @@
               'content': dict({
                 'application/json': dict({
                   'schema': dict({
-                    '$ref': '#/components/schemas/SearchResult',
+                    '$ref': '#/components/schemas/SearchResultV1',
                   }),
                 }),
               }),

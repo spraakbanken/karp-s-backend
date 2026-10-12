@@ -24,11 +24,25 @@ class HitResponse(BaseModel):
     resource_id: str
 
 
-class SearchResult(BaseModel):
+class SearchResultV1(BaseModel):
+    model_config = pydantic.ConfigDict(title="SearchResult")
+
     hits: list[HitResponse]
     resource_hits: dict[str, int]
     resource_order: list[str]
     total: int
+
+
+class SearchResult(BaseModel):
+    hits: list[HitResponse]
+    pagination_state: str | None
+
+
+class SearchStatsResult(BaseModel):
+    resource_hits: dict[str, int]
+    resource_order: list[str]
+    total: int
+    pagination_state: str | None = None
 
 
 class UserErrorResult(BaseModel):

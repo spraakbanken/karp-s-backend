@@ -275,7 +275,6 @@ def run_searches(
     results, _ = run_paged_searches(
         config,
         sql_queries,
-        paged=False,
         bool_fields=bool_fields,
         collection_fields=collection_fields,
         table_fields=table_fields,
@@ -285,18 +284,12 @@ def run_searches(
         yield columns, result
 
 
-def run_paged_searches(
+def run_count(
     config: Env,
     in_sql_queries: Iterable[SQLQuery],
-    size: int = 10,
-    _from: int = 0,
-    paged=True,
-    bool_fields: Iterable = (),
-    collection_fields: Iterable = (),
-    table_fields: dict[str, list[str]] = {},  # TODO default val
-    request: Request = Request(),
-) -> tuple[Iterable[tuple[list[str], list[list[Any]]] | None], list[int]]:
-    sql_queries = [s.to_string(paged=paged) for s in in_sql_queries]
+) -> list[int]:
+    # TODO weird API - must set paged=True for count_queries to be created
+    sql_queries = [s.to_string(paged=True) for s in in_sql_queries]
 
     # fetch the total counts for each resource/query
     count_res: list[int] = []
@@ -307,32 +300,61 @@ def run_paged_searches(
                 _, count_result = fetchall(cursor, count_query, params)
                 count_res.append(count_result[0][0])
 
+    return count_res
+
+
+def run_paged_searches(
+    config: Env,
+    in_sql_queries: Iterable[SQLQuery],
+    size: int | None = None,
+    _from: int = 0,
+    bool_fields: Iterable = (),
+    collection_fields: Iterable = (),
+    table_fields: dict[str, list[str]] = {},  # TODO default val
+    request: Request = Request(),
+    pagination_state: list[int] | None = None,
+) -> tuple[Iterable[tuple[list[str], list[list[Any]]] | None], list[int] | None]:
+    paged = size is not None
+
+    sql_queries = [s.to_string(paged=paged) for s in in_sql_queries]
+
     # if the query uses paging, be must add the limits from user supplied _from and size
     # but also count_res, which contain the number of hits in each resource
     sql_queries_updated = []
     if paged:
-        row_count = 0
-        total_count = 0
-        query_from = _from
-        # use count_res to know which queries to execute
-        for count, in_sql_query in zip(count_res, in_sql_queries):
-            total_count += count
-            # the number of rows to get from this query is min of available rows or needed rows
-            query_size = min(total_count - query_from, count, max(0, size - row_count))
-            if query_size > 0:
-                if query_from != 0:
-                    # adapt query_from to current resource
-                    query_from = count - (total_count - query_from)
-                # I think from_page is an incorrect name and from_entry/row is correct
-                sql_queries_updated.append(
-                    in_sql_query.from_page(query_from).add_size(query_size).to_string(paged=True)
-                )
-                row_count += query_size
-                # only the first executed query need to have from != 0
-                query_from = 0
-            else:
-                # when found is size, we don't need to do more queries, append empty placeholder for now
+        if _from == 0:
+            it = iter(in_sql_queries)
+            sql_queries_updated.append(next(it).from_page(0).add_size(size).to_string(paged=True))
+            for _ in it:
                 sql_queries_updated.append(None)
+        else:
+            # if search_statistics was not given by user, generate it.
+            #  since this is very slow compared to just fetching a page, it should only be the fallback.
+            if pagination_state is None:
+                pagination_state = run_count(config, in_sql_queries)
+
+            row_count = 0
+            total_count = 0
+            query_from = _from
+            # use count_res to know which queries to execute
+            for count, in_sql_query in zip(pagination_state, in_sql_queries):
+                total_count += count
+                # the number of rows to get from this query is min of available rows or needed rows
+                query_size = min(total_count - query_from, count, max(0, size - row_count))
+                if query_size > 0:
+                    if query_from != 0:
+                        # adapt query_from to current resource
+                        query_from = count - (total_count - query_from)
+                    # I think from_page is an incorrect name and from_entry/row is correct
+                    sql_queries_updated.append(
+                        in_sql_query.from_page(query_from).add_size(query_size).to_string(paged=True)
+                    )
+                    row_count += query_size
+                    # only the first executed query need to have from != 0
+                    query_from = 0
+                else:
+                    # no pages for this resource
+                    sql_queries_updated.append(None)
     else:
         sql_queries_updated = sql_queries
 
@@ -343,6 +365,7 @@ def run_paged_searches(
         return [dict(zip(keys, val.split(FIELD_SEPARATOR))) for val in vals]
 
     def res():
+        size_fetched = 0
         # a generator to avoid fetching any data we do not need
         for resource_query in sql_queries_updated:
             if resource_query is None:
@@ -352,6 +375,9 @@ def run_paged_searches(
                 (sql_query, params) = resource_query[0]
                 with get_cursor(config) as cursor:
                     result_columns, result = fetchall(cursor, sql_query, params)
+
+                size_fetched += len(result)
+
                 new_result = []
                 for row in result:
                     new_row = []
@@ -403,4 +429,4 @@ def run_paged_searches(
                     new_result.append(new_row)
                 yield (result_columns, new_result)
 
-    return res(), count_res
+    return res(), pagination_state

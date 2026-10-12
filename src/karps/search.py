@@ -1,4 +1,6 @@
+import base64
 from collections import defaultdict
+import json
 from typing import Iterable, Sequence
 from karps.config import (
     Env,
@@ -12,13 +14,14 @@ from karps.config import (
 )
 from karps.database.database import (
     add_aggregation,
+    run_count,
     run_paged_searches,
     run_searches,
     get_search,
 )
 from karps.database.query import SQLQuery
 from karps.errors.errors import InternalError, UserError
-from karps.models import CountRequest, Header, HitResponse, SearchResult, ValueHeader
+from karps.models import CountRequest, Header, HitResponse, SearchResult, SearchStatsResult, ValueHeader
 from karps.query.query import parse_query
 from karps.util.sorting import alphanumeric_key
 
@@ -31,11 +34,12 @@ def search(
     size: int = 10,
     _from: int = 0,
     sort: Sequence[tuple[str, str]] = (),
+    pagination_state: list[int] | None = None,
 ) -> SearchResult:
     resources = sorted(resources, key=lambda r: alphanumeric_key(r.resource_id))
     used_resources, s = get_search(main_config, resources, parse_query(q), sort=sort)
 
-    results, count_results = run_paged_searches(
+    results, pagination_state = run_paged_searches(
         env,
         s,
         size=size,
@@ -43,12 +47,11 @@ def search(
         bool_fields=get_bool_fields(main_config, used_resources),
         collection_fields=get_collection_fields(main_config, used_resources),
         table_fields=get_table_fields(main_config, used_resources),
+        pagination_state=pagination_state,
     )
 
-    total = 0
     all_hits = []
-    resource_hits = {}
-    resource_order = []
+
     page_exists = _from == 0
     for resource_config, resource_hit in zip(used_resources, results):
         if resource_hit is None:
@@ -72,6 +75,32 @@ def search(
     if not page_exists:
         raise UserError(f"Requested from does not exist, value: {_from}")
 
+    pagination_state_res = None
+    if pagination_state:
+        # if from == 0 pagination state is likely not available
+        pagination_state_res = b64encode(pagination_state)
+
+    return SearchResult(hits=all_hits, pagination_state=pagination_state_res)
+
+
+def search_stats(
+    env: Env,
+    main_config: MainConfig,
+    resources: list[ResourceConfig],
+    q: str | None = None,
+) -> tuple[SearchStatsResult, list[int]]:
+    resources = sorted(resources, key=lambda r: alphanumeric_key(r.resource_id))
+    used_resources, s = get_search(main_config, resources, parse_query(q))
+
+    count_results = run_count(
+        env,
+        s,
+    )
+
+    total = 0
+    resource_hits = {}
+    resource_order = []
+
     for resource_config, lexicon_total in zip(used_resources, count_results):
         resource_order.append(resource_config.resource_id)
         if lexicon_total is None:
@@ -79,7 +108,7 @@ def search(
         resource_hits[resource_config.resource_id] = lexicon_total
         total += lexicon_total
 
-    return SearchResult(hits=all_hits, resource_hits=resource_hits, resource_order=resource_order, total=total)
+    return SearchStatsResult(resource_hits=resource_hits, resource_order=resource_order, total=total), count_results
 
 
 def _make_column_data(data_column, column, entry_headers):
@@ -236,3 +265,11 @@ def _count_subquery(main_config, env, resources, query, compile, column, sort, r
             # for the first request, add rows
             rows.append(use_row)
     return model_headers
+
+
+def b64encode(s: list[int]) -> str:
+    return base64.urlsafe_b64encode(json.dumps(s).encode()).decode()
+
+
+def b64decode(b: bytes) -> list[int]:
+    return json.loads(base64.urlsafe_b64decode(b))

@@ -314,6 +314,31 @@
               'title': 'Hits',
               'type': 'array',
             }),
+            'paginationState': dict({
+              'title': 'Paginationstate',
+              'type': 'string',
+            }),
+          }),
+          'required': list([
+            'hits',
+            'paginationState',
+          ]),
+          'title': 'SearchResult',
+          'type': 'object',
+        }),
+        'SearchStatsResult': dict({
+          'properties': dict({
+            'paginationState': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
+              'title': 'Paginationstate',
+            }),
             'resourceHits': dict({
               'additionalProperties': dict({
                 'type': 'integer',
@@ -334,12 +359,11 @@
             }),
           }),
           'required': list([
-            'hits',
             'resourceHits',
             'resourceOrder',
             'total',
           ]),
-          'title': 'SearchResult',
+          'title': 'SearchStatsResult',
           'type': 'object',
         }),
         'Tag': dict({
@@ -736,6 +760,14 @@
             Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
             
             The sort is done within each resource, the results from each resource are not mixed.
+            
+            ### Pagination state
+            
+            Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
+            such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified field back as a
+            query parameter to get the speedup.
+            
+            Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not `0`.
           ''',
           'operationId': 'do_search_search_get',
           'parameters': list([
@@ -775,6 +807,24 @@
                 'default': 0,
                 'title': 'From',
                 'type': 'integer',
+              }),
+            }),
+            dict({
+              'description': 'Use `paginationState` to speed up request. See more information in endpoint description.',
+              'in': 'query',
+              'name': 'paginationState',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'Use `paginationState` to speed up request. See more information in endpoint description.',
+                'title': 'Pagination state',
               }),
             }),
             dict({
@@ -869,6 +919,110 @@
             }),
           ]),
           'summary': 'Search',
+        }),
+      }),
+      '/search/stats': dict({
+        'get': dict({
+          'description': '''
+            From each provided resource, return the entries that match the query q.
+            
+            ### Sorting
+            Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
+            
+            The sort is done within each resource, the results from each resource are not mixed.
+          ''',
+          'operationId': 'do_search_stats_search_stats_get',
+          'parameters': list([
+            dict({
+              'description': 'The query. See https://ws.spraakbanken.gu.se/docs/karp for a description of the query language, however, Karp-s does not support sub-queries, exists, missing and freetext.',
+              'in': 'query',
+              'name': 'q',
+              'required': False,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': 'The query. See https://ws.spraakbanken.gu.se/docs/karp for a description of the query language, however, Karp-s does not support sub-queries, exists, missing and freetext.',
+                'title': 'Query',
+              }),
+            }),
+            dict({
+              'description': '''
+                
+                A comma-separated list of resource ID:s, for example `saldo`
+  
+              ''',
+              'in': 'query',
+              'name': 'resources',
+              'required': True,
+              'schema': dict({
+                'anyOf': list([
+                  dict({
+                    'minLength': 1,
+                    'pattern': '^[^,]+(,[^,]+)*$',
+                    'type': 'string',
+                  }),
+                  dict({
+                    'type': 'null',
+                  }),
+                ]),
+                'description': '''
+                  
+                  A comma-separated list of resource ID:s, for example `saldo`
+  
+                ''',
+                'title': 'Resources',
+              }),
+            }),
+          ]),
+          'responses': dict({
+            '200': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/SearchStatsResult',
+                  }),
+                }),
+              }),
+              'description': 'Successful Response',
+            }),
+            '422': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/HTTPValidationError',
+                  }),
+                }),
+              }),
+              'description': 'Validation Error',
+            }),
+            '500': dict({
+              'content': dict({
+                'application/json': dict({
+                  'schema': dict({
+                    '$ref': '#/components/schemas/UserErrorSchema',
+                  }),
+                }),
+              }),
+              'description': 'Application error',
+            }),
+          }),
+          'security': list([
+            dict({
+              'HTTPBearer': list([
+              ]),
+            }),
+            dict({
+              'APIKeyHeader': list([
+              ]),
+            }),
+          ]),
+          'summary': 'Search stats',
         }),
       }),
     }),

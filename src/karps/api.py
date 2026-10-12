@@ -16,8 +16,8 @@ from karps.config import (
     load_config,
 )
 from karps.logging import setup_sql_logger
-from karps.search import count, search
-from karps.models import SearchResult, UserErrorSchema
+from karps.search import b64decode, b64encode, count, search, search_stats
+from karps.models import SearchResult, SearchResultV1, SearchStatsResult, UserErrorSchema
 from karps.errors import errors
 from karps.auth.deps import get_allowed_resources
 
@@ -246,24 +246,123 @@ def get_config(allowed_resources: list[str] = Depends(get_allowed_resources)) ->
     return ConfigResponse(tags=config.tags, fields=fields, resources=resources)
 
 
-@app.get("/search", summary="Search", responses=default_500)
-def do_search(
-    resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
-    q: str | None = get_q_param(),
-    size: int = 10,
-    _from: int = Query(0, alias="from"),
-    sort: list[tuple[str, str]] = Depends(get_sort_param()),
-) -> SearchResult:
-    """
-    From each provided resource, return the entries that match the query q.
+if api_version == "v1":
 
-    ### Sorting
-    Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
+    @app.get("/search", summary="Search", responses=default_500, response_model=SearchResultV1)
+    def do_search_v1(
+        resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
+        q: str | None = get_q_param(),
+        size: int = 10,
+        _from: int = Query(0, alias="from"),
+        sort: list[tuple[str, str]] = Depends(get_sort_param()),
+    ) -> SearchResultV1:
+        """
+        From each provided resource, return the entries that match the query q.
 
-    The sort is done within each resource, the results from each resource are not mixed.
-    """
-    main_config = load_config(env)
-    return search(env, main_config, resource_configs, q=q, size=size, _from=_from, sort=sort)
+        ### Sorting
+        Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
+
+        The sort is done within each resource, the results from each resource are not mixed.
+        """
+
+        main_config = load_config(env)
+        search_result = search(
+            env,
+            main_config,
+            resource_configs,
+            q=q,
+            size=size,
+            _from=_from,
+            sort=sort,
+        )
+
+        stats = do_search_stats(resource_configs, q=q)
+        # merge results from search and stats for V1 response
+        return SearchResultV1(
+            hits=search_result.hits,
+            resource_hits=stats.resource_hits,
+            resource_order=stats.resource_order,
+            total=stats.total,
+        )
+else:
+
+    @app.get(
+        "/search",
+        summary="Search",
+        responses=default_500,
+        response_model=SearchResult,
+        response_model_exclude_defaults=True,
+    )
+    def do_search(
+        resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
+        q: str | None = get_q_param(),
+        size: int = 10,
+        _from: int = Query(0, alias="from"),
+        sort: list[tuple[str, str]] = Depends(get_sort_param()),
+        pagination_state_str: str | None = Query(
+            None,
+            alias="paginationState",
+            title="Pagination state",
+            description="Use `paginationState` to speed up request. See more information in endpoint description.",
+        ),
+    ) -> SearchResult:
+        """
+        From each provided resource, return the entries that match the query q.
+
+        ### Sorting
+        Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
+
+        The sort is done within each resource, the results from each resource are not mixed.
+
+        ### Pagination state
+
+        Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
+        such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified field back as a
+        query parameter to get the speedup.
+
+        Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not `0`.
+        """
+
+        pagination_state = None
+        if pagination_state_str:
+            pagination_state = b64decode(pagination_state_str.encode())
+
+        main_config = load_config(env)
+        search_result = search(
+            env,
+            main_config,
+            resource_configs,
+            q=q,
+            size=size,
+            _from=_from,
+            sort=sort,
+            pagination_state=pagination_state,
+        )
+
+        return search_result
+
+
+if api_version != "v1":
+
+    @app.get("/search/stats", summary="Search stats", responses=default_500)
+    def do_search_stats(
+        resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
+        q: str | None = get_q_param(),
+    ) -> SearchStatsResult:
+        """
+        From each provided resource, return the entries that match the query q.
+
+        ### Sorting
+        Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
+
+        The sort is done within each resource, the results from each resource are not mixed.
+        """
+        main_config = load_config(env)
+        res, pagination_state = search_stats(env, main_config, resource_configs, q=q)
+
+        res.pagination_state = b64encode(pagination_state)
+
+        return res
 
 
 @app.get("/count", summary="Count", response_model_exclude_none=True, responses=default_500)
