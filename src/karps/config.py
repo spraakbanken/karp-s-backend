@@ -187,7 +187,7 @@ class ConfigResponseBase(BaseModel):
 
 
 class ConfigResponseV1(ConfigResponseBase):
-    model_config = ConfigDict(title="ConfigField")
+    model_config = ConfigDict(title="ConfigResponse")
 
     fields: dict[str, ConfigFieldV1] = PydanticField(..., description="All fields available in this instance.")
 

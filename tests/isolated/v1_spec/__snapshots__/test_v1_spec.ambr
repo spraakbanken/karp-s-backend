@@ -117,7 +117,7 @@
             'tags',
             'fields',
           ]),
-          'title': 'ConfigField',
+          'title': 'ConfigResponse',
           'type': 'object',
         }),
         'EntryWord': dict({
