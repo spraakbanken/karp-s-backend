@@ -3,6 +3,7 @@ from typing import Any, Sequence
 from fastapi import FastAPI, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic.json_schema import SkipJsonSchema
 
 from karps.config import (
     ConfigResponseV1,
@@ -22,11 +23,11 @@ from karps.errors import errors
 from karps.auth.deps import get_allowed_resources
 
 api_description = """
-## Karps sökgränssnitt / Karp's search mode
+## Karps sökläge / Karp search mode
 
-Språkbanken has many lexical resources, listed on our [webpage](https://spraakbanken.gu.se/resurser/lexicon).
+Språkbanken has many lexical resources, listed on our [webpage](https://språkbanken.se/resurser/lexicon).
 
-Karp's search mode makes it possible to search the resources, read the entries, and also to get statistical information. For example:
+Karp search mode makes it possible to search the resources, read the entries, and also to get statistical information. For example:
 - What are the different senses of word \\<X\\> in \\<lexicon\\>?
 - How many (and which) of the resources have an entry with baseform "bord"?
 - What is the frequency distribution of part-of-speech tags in \\<lexicon\\>?
@@ -62,7 +63,7 @@ if env.sql_query_logging:
 api_version = env.api_version
 
 app = FastAPI(
-    title="Karps sökgränssnitt - API",
+    title="Karp search mode - API",
     description=api_description,
     version=api_version,
     docs_url=None,
@@ -165,7 +166,7 @@ def get_list_param(alias: str, title: str, description: str):
     """
 
     def inner(
-        list_str: str | None = Query(
+        list_str: str | SkipJsonSchema[None] = Query(
             alias=alias, title=title, description=description, min_length=1, pattern="^[^,]+(,[^,]+)*$"
         ),
     ) -> list[str]:
@@ -257,7 +258,7 @@ if api_version == "v1":
         sort: list[tuple[str, str]] = Depends(get_sort_param()),
     ) -> SearchResultV1:
         """
-        From each provided resource, return the entries that match the query q.
+        For each given resource, return the entries that match the query q.
 
         ### Sorting
         Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
@@ -295,11 +296,11 @@ else:
     )
     def do_search(
         resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
-        q: str | None = get_q_param(),
+        q: str | SkipJsonSchema[None] = get_q_param(),
         size: int = 10,
         _from: int = Query(0, alias="from"),
         sort: list[tuple[str, str]] = Depends(get_sort_param()),
-        pagination_state_str: str | None = Query(
+        pagination_state_str: str | SkipJsonSchema[None] = Query(
             None,
             alias="paginationState",
             title="Pagination state",
@@ -307,7 +308,7 @@ else:
         ),
     ) -> SearchResult:
         """
-        From each provided resource, return the entries that match the query q.
+        For each given resource, return the entries that match the query `q`.
 
         ### Sorting
         Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
@@ -317,10 +318,10 @@ else:
         ### Pagination state
 
         Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
-        such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified field back as a
+        such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified value back as a
         query parameter to get the speedup.
 
-        Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not `0`.
+        Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not 0.
         """
 
         pagination_state = None
@@ -347,15 +348,14 @@ if api_version != "v1":
     @app.get("/search/stats", summary="Search stats", responses=default_500)
     def do_search_stats(
         resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
-        q: str | None = get_q_param(),
+        q: str | SkipJsonSchema[None] = get_q_param(),
     ) -> SearchStatsResult:
         """
-        From each provided resource, return the entries that match the query q.
+        Returns the hit distribution across resources.
 
-        ### Sorting
-        Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
-
-        The sort is done within each resource, the results from each resource are not mixed.
+        Combine this endpoint with `/search`, using the same `q` and `resources`, to
+        get the hits + the distribution. This endpoint also returns `paginationState`
+        which may be used in `/search` (again, for the same parameters).
         """
         main_config = load_config(env)
         res, pagination_state = search_stats(env, main_config, resource_configs, q=q)
@@ -368,7 +368,7 @@ if api_version != "v1":
 @app.get("/count", summary="Count", response_model_exclude_none=True, responses=default_500)
 def do_count(
     resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
-    q: str | None = get_q_param(),
+    q: str | SkipJsonSchema[None] = get_q_param(),
     compile: list[str] = Depends(
         get_list_param(alias="compile", title="Compile on", description=compile_param_description)
     ),
@@ -376,7 +376,8 @@ def do_count(
     sort: list[tuple[str, str]] = Depends(get_sort_param()),
 ) -> Response:
     """
-    From each provided resource, get the entries that match the query q. See http://ws.spraakbanken.gu.se/ws/karp/v7 for a description of the query language.
+    For each given resource, get the entries that match the query `q`.
+    See http://ws.spraakbanken.gu.se/ws/karp/v7 for a description of the query language.
 
     Compile the matching entries on the fields in compile.
 

@@ -479,11 +479,11 @@
     'info': dict({
       'description': '''
         
-        ## Karps sökgränssnitt / Karp's search mode
+        ## Karps sökläge / Karp search mode
         
-        Språkbanken has many lexical resources, listed on our [webpage](https://spraakbanken.gu.se/resurser/lexicon).
+        Språkbanken has many lexical resources, listed on our [webpage](https://språkbanken.se/resurser/lexicon).
         
-        Karp's search mode makes it possible to search the resources, read the entries, and also to get statistical information. For example:
+        Karp search mode makes it possible to search the resources, read the entries, and also to get statistical information. For example:
         - What are the different senses of word \<X\> in \<lexicon\>?
         - How many (and which) of the resources have an entry with baseform "bord"?
         - What is the frequency distribution of part-of-speech tags in \<lexicon\>?
@@ -512,7 +512,7 @@
         When sorting by multiple fields, the sort will be applied in the given order. `asc` is always used when order is emitted.
   
       ''',
-      'title': 'Karps sökgränssnitt - API',
+      'title': 'Karp search mode - API',
       'version': 'v2',
     }),
     'openapi': '3.1.0',
@@ -555,7 +555,8 @@
       '/count': dict({
         'get': dict({
           'description': '''
-            From each provided resource, get the entries that match the query q. See http://ws.spraakbanken.gu.se/ws/karp/v7 for a description of the query language.
+            For each given resource, get the entries that match the query `q`.
+            See http://ws.spraakbanken.gu.se/ws/karp/v7 for a description of the query language.
             
             Compile the matching entries on the fields in compile.
             
@@ -574,16 +575,9 @@
               'name': 'q',
               'required': False,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': 'The query. See https://ws.spraakbanken.gu.se/docs/karp for a description of the query language, however, Karp-s does not support sub-queries, exists, missing and freetext.',
                 'title': 'Query',
+                'type': 'string',
               }),
             }),
             dict({
@@ -596,22 +590,14 @@
               'name': 'resources',
               'required': True,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'minLength': 1,
-                    'pattern': '^[^,]+(,[^,]+)*$',
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': '''
                   
                   A comma-separated list of resource ID:s, for example `saldo`
   
                 ''',
+                'minLength': 1,
                 'title': 'Resources',
+                'type': 'string',
               }),
             }),
             dict({
@@ -624,22 +610,14 @@
               'name': 'compile',
               'required': True,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'minLength': 1,
-                    'pattern': '^[^,]+(,[^,]+)*$',
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': '''
                   
                   A list of fields to compile statistics on, for example `baseform`, `pos`, `normalized_form`
   
                 ''',
+                'minLength': 1,
                 'title': 'Compile on',
+                'type': 'string',
               }),
             }),
             dict({
@@ -754,7 +732,7 @@
       '/search': dict({
         'get': dict({
           'description': '''
-            From each provided resource, return the entries that match the query q.
+            For each given resource, return the entries that match the query `q`.
             
             ### Sorting
             Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
@@ -764,10 +742,10 @@
             ### Pagination state
             
             Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
-            such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified field back as a
+            such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified value back as a
             query parameter to get the speedup.
             
-            Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not `0`.
+            Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not 0.
           ''',
           'operationId': 'do_search_search_get',
           'parameters': list([
@@ -777,16 +755,9 @@
               'name': 'q',
               'required': False,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': 'The query. See https://ws.spraakbanken.gu.se/docs/karp for a description of the query language, however, Karp-s does not support sub-queries, exists, missing and freetext.',
                 'title': 'Query',
+                'type': 'string',
               }),
             }),
             dict({
@@ -815,16 +786,9 @@
               'name': 'paginationState',
               'required': False,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': 'Use `paginationState` to speed up request. See more information in endpoint description.',
                 'title': 'Pagination state',
+                'type': 'string',
               }),
             }),
             dict({
@@ -837,22 +801,14 @@
               'name': 'resources',
               'required': True,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'minLength': 1,
-                    'pattern': '^[^,]+(,[^,]+)*$',
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': '''
                   
                   A comma-separated list of resource ID:s, for example `saldo`
   
                 ''',
+                'minLength': 1,
                 'title': 'Resources',
+                'type': 'string',
               }),
             }),
             dict({
@@ -924,12 +880,11 @@
       '/search/stats': dict({
         'get': dict({
           'description': '''
-            From each provided resource, return the entries that match the query q.
+            Returns the hit distribution across resources.
             
-            ### Sorting
-            Sorting is supported on fields that are present in all selected resources. The default field is `entryWord` (**ascending** order).
-            
-            The sort is done within each resource, the results from each resource are not mixed.
+            Combine this endpoint with `/search`, using the same `q` and `resources`, to
+            get the hits + the distribution. This endpoint also returns `paginationState`
+            which may be used in `/search` (again, for the same parameters).
           ''',
           'operationId': 'do_search_stats_search_stats_get',
           'parameters': list([
@@ -939,16 +894,9 @@
               'name': 'q',
               'required': False,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': 'The query. See https://ws.spraakbanken.gu.se/docs/karp for a description of the query language, however, Karp-s does not support sub-queries, exists, missing and freetext.',
                 'title': 'Query',
+                'type': 'string',
               }),
             }),
             dict({
@@ -961,22 +909,14 @@
               'name': 'resources',
               'required': True,
               'schema': dict({
-                'anyOf': list([
-                  dict({
-                    'minLength': 1,
-                    'pattern': '^[^,]+(,[^,]+)*$',
-                    'type': 'string',
-                  }),
-                  dict({
-                    'type': 'null',
-                  }),
-                ]),
                 'description': '''
                   
                   A comma-separated list of resource ID:s, for example `saldo`
   
                 ''',
+                'minLength': 1,
                 'title': 'Resources',
+                'type': 'string',
               }),
             }),
           ]),
