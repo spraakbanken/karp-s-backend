@@ -147,10 +147,11 @@ def _get_search(
         sql_q.where(main_query)
 
     if sort:
+        tiebreaker = ("__id", "desc")
         if sort[0][0] == "_default":
             order = sort[0][1]
-            # use the resource's default field
-            sql_q.order_by([(resource_config.entry_word.field, order)])
+            # use the resource's default field with tiebreaker field for stable sort
+            sql_q.order_by([(resource_config.entry_word.field, order), tiebreaker])
         else:
             # update any use of entryWord to the actual field
             resource_sort = [
@@ -159,6 +160,8 @@ def _get_search(
             ]
             # check that the sort fields are available in resource
             _check_sort_allowed(resource_config, resource_sort)
+            # add tiebreaker field for stable sort
+            resource_sort.append(tiebreaker)
             sql_q.order_by(resource_sort)
     return sql_q
 
