@@ -17,7 +17,7 @@ from karps.config import (
     load_config,
 )
 from karps.logging import setup_sql_logger
-from karps.search import b64decode, b64encode, count, search, search_stats
+from karps.search import b64decode, count, search, search_stats
 from karps.models import SearchResult, SearchResultV1, SearchStatsResult, UserErrorSchema
 from karps.errors import errors
 from karps.auth.deps import get_allowed_resources
@@ -317,11 +317,13 @@ else:
 
         ### Pagination state
 
-        Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
-        such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified value back as a
-        query parameter to get the speedup.
+        `paginationState` is returned by `/search/stats`. It contains information that can be used to speed up requests to `/search`
+        when `from` is not 0. It is sent as a query parameter and then also returned by this endpoint.
 
-        Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not 0.
+        If `paginationState` is not given, it will not be sent back either. `paginationState` does not affect the result, only speed.
+
+        The inital value is returned by [Search statistics](#operation/do_search_stats_search_stats_get). Subsequent requests should use `paginationState` returned by this endpoint
+        (no changes are being made by `/search` at this moment, but clients following these instructions will get future speedups automatically).
         """
 
         pagination_state = None
@@ -345,7 +347,7 @@ else:
 
 if api_version != "v1":
 
-    @app.get("/search/stats", summary="Search stats", responses=default_500)
+    @app.get("/search/stats", summary="Search statistics", responses=default_500)
     def do_search_stats(
         resource_configs: list[ResourceConfig] = Depends(get_resource_configs_param()),
         q: str | SkipJsonSchema[None] = get_q_param(),
@@ -353,15 +355,12 @@ if api_version != "v1":
         """
         Returns the hit distribution across resources.
 
-        Combine this endpoint with `/search`, using the same `q` and `resources`, to
+        Combine this endpoint with [Search](#operation/do_search_search_get), using the same `q` and `resources`, to
         get the hits + the distribution. This endpoint also returns `paginationState`
-        which may be used in `/search` (again, for the same parameters).
+        which may be used in [Search](#operation/do_search_search_get) (again, for the same parameters).
         """
         main_config = load_config(env)
-        res, pagination_state = search_stats(env, main_config, resource_configs, q=q)
-
-        res.pagination_state = b64encode(pagination_state)
-
+        res = search_stats(env, main_config, resource_configs, q=q)
         return res
 
 

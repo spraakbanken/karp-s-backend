@@ -21,7 +21,14 @@ from karps.database.database import (
 )
 from karps.database.query import SQLQuery
 from karps.errors.errors import InternalError, UserError
-from karps.models import CountRequest, Header, HitResponse, SearchResult, SearchStatsResult, ValueHeader
+from karps.models import (
+    CountRequest,
+    Header,
+    HitResponse,
+    SearchResult,
+    SearchStatsResult,
+    ValueHeader,
+)
 from karps.query.query import parse_query
 from karps.util.sorting import alphanumeric_key
 
@@ -39,7 +46,7 @@ def search(
     resources = sorted(resources, key=lambda r: alphanumeric_key(r.resource_id))
     used_resources, s = get_search(main_config, resources, parse_query(q), sort=sort)
 
-    results, pagination_state = run_paged_searches(
+    results = run_paged_searches(
         env,
         s,
         size=size,
@@ -72,12 +79,17 @@ def search(
         if len(all_hits) > size:
             break
 
+    if size and len(all_hits) > size:
+        raise UserError("something wrong with size")
+
     if not page_exists:
         raise UserError(f"Requested from does not exist, value: {_from}")
 
     pagination_state_res = None
     if pagination_state:
-        # if from == 0 pagination state is likely not available
+        # if pagination_state was given, echo it back to the user
+        # in the future we might want to add more data in state
+        # and we don't want to change API again
         pagination_state_res = b64encode(pagination_state)
 
     return SearchResult(hits=all_hits, pagination_state=pagination_state_res)
@@ -88,13 +100,15 @@ def search_stats(
     main_config: MainConfig,
     resources: list[ResourceConfig],
     q: str | None = None,
-) -> tuple[SearchStatsResult, list[int]]:
+) -> SearchStatsResult:
     resources = sorted(resources, key=lambda r: alphanumeric_key(r.resource_id))
     used_resources, s = get_search(main_config, resources, parse_query(q))
 
-    count_results = run_count(
-        env,
-        s,
+    count_results = list(
+        run_count(
+            env,
+            s,
+        )
     )
 
     total = 0
@@ -108,7 +122,13 @@ def search_stats(
         resource_hits[resource_config.resource_id] = lexicon_total
         total += lexicon_total
 
-    return SearchStatsResult(resource_hits=resource_hits, resource_order=resource_order, total=total), count_results
+    pagination_state = b64encode(count_results)
+    return SearchStatsResult(
+        resource_hits=resource_hits,
+        resource_order=resource_order,
+        total=total,
+        pagination_state=pagination_state,
+    )
 
 
 def _make_column_data(data_column, column, entry_headers):

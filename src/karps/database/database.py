@@ -275,7 +275,7 @@ def run_searches(
     collection_fields: Iterable = (),
     table_fields: dict[str, list[str]] = {},  # TODO default val
 ) -> Iterator[tuple[list[str], list[list[Any]]]]:
-    results, _ = run_paged_searches(
+    results = run_paged_searches(
         config,
         sql_queries,
         bool_fields=bool_fields,
@@ -290,20 +290,19 @@ def run_searches(
 def run_count(
     config: Env,
     in_sql_queries: Iterable[SQLQuery],
-) -> list[int]:
-    # TODO weird API - must set paged=True for count_queries to be created
-    sql_queries = [s.to_string(paged=True) for s in in_sql_queries]
-
-    # fetch the total counts for each resource/query
-    count_res: list[int] = []
+) -> Iterable[int]:
+    """
+    fetch the total counts for each resource/query
+    """
     with get_cursor(config) as cursor:
-        for _, count_query in sql_queries:
-            if count_query:
-                (count_query, params) = count_query
-                _, count_result = fetchall(cursor, count_query, params)
-                count_res.append(count_result[0][0])
-
-    return count_res
+        for s in in_sql_queries:
+            # TODO weird API - must set paged=True for count_queries to be created
+            _, count_query = s.to_string(paged=True)
+            if not count_query:
+                raise RuntimeError("should not happen")
+            (count_query, params) = count_query
+            _, count_result = fetchall(cursor, count_query, params)
+            yield count_result[0][0]
 
 
 def run_paged_searches(
@@ -311,125 +310,158 @@ def run_paged_searches(
     in_sql_queries: Iterable[SQLQuery],
     size: int | None = None,
     _from: int = 0,
-    bool_fields: Iterable = (),
+    bool_fields: Iterable = (),  # TODO create a class for the parameters only used to parse the result data
     collection_fields: Iterable = (),
     table_fields: dict[str, list[str]] = {},  # TODO default val
     request: Request = Request(),
     pagination_state: list[int] | None = None,
-) -> tuple[Iterable[tuple[list[str], list[list[Any]]] | None], list[int] | None]:
+) -> Iterable[tuple[list[str], list[list[Any]]] | None]:
+    """
+    in_sql_queries contains one query per resource to search
+
+    Returns a tuple with [Result,PaginationState]
+    Result is a list where is element is either:
+    - the result for a resource
+    - None if the resource is not in the hit window (only if size and _from is used)
+    """
     paged = size is not None
 
-    sql_queries = [s.to_string(paged=paged) for s in in_sql_queries]
-
-    # if the query uses paging, be must add the limits from user supplied _from and size
-    # but also count_res, which contain the number of hits in each resource
-    sql_queries_updated = []
-    if paged:
-        if _from == 0:
-            it = iter(in_sql_queries)
-            sql_queries_updated.append(next(it).from_page(0).add_size(size).to_string(paged=True))
-            for _ in it:
-                sql_queries_updated.append(None)
-        else:
-            # if search_statistics was not given by user, generate it.
+    count_res: Iterable[int] = []
+    if pagination_state is None:
+        if paged and _from != 0:
+            # if pagination_state was not given by user, generate it.
             #  since this is very slow compared to just fetching a page, it should only be the fallback.
-            if pagination_state is None:
-                pagination_state = run_count(config, in_sql_queries)
-
-            row_count = 0
-            total_count = 0
-            query_from = _from
-            # use count_res to know which queries to execute
-            for count, in_sql_query in zip(pagination_state, in_sql_queries):
-                total_count += count
-                # the number of rows to get from this query is min of available rows or needed rows
-                query_size = min(total_count - query_from, count, max(0, size - row_count))
-                if query_size > 0:
-                    if query_from != 0:
-                        # adapt query_from to current resource
-                        query_from = count - (total_count - query_from)
-                    # I think from_page is an incorrect name and from_entry/row is correct
-                    sql_queries_updated.append(
-                        in_sql_query.from_page(query_from).add_size(query_size).to_string(paged=True)
-                    )
-                    row_count += query_size
-                    # only the first executed query need to have from != 0
-                    query_from = 0
-                else:
-                    # no pages for this resource
-                    sql_queries_updated.append(None)
+            count_res = run_count(config, in_sql_queries)
     else:
-        sql_queries_updated = sql_queries
+        count_res = pagination_state
 
-    def create_table_rows(keys: Iterable[str], vals: list[str]):
+    def gen() -> Iterable[SQLQuery | None]:
         """
-        This takes a list of values to turn into objects for tables rows when field.type == "table"
-        """
-        return [dict(zip(keys, val.split(FIELD_SEPARATOR))) for val in vals]
+        if the query uses paging, be must add the limits from user supplied _from and size
+        but also count_res, which contain the number of hits in each resource
 
-    def res():
-        size_fetched = 0
-        # a generator to avoid fetching any data we do not need
-        for resource_query in sql_queries_updated:
-            if resource_query is None:
-                # yield empty placeholder
-                yield None
+        this is a generator to avoid fetching totals (count_res) for resources not used in query
+        """
+        if paged and _from != 0:
+            total_count = 0
+            # use count_res to know which queries to execute
+            for count, q in zip(count_res, in_sql_queries, strict=True):
+                if total_count <= _from < total_count + count:
+                    # offset within resource
+                    from_in_resource = _from - total_count
+                    yield q.from_page(from_in_resource)
+                elif count != 0 and _from <= total_count + count:
+                    # possible future pages
+                    yield q
+                else:
+                    # the page we want to see is after this resource or there are no hits for resource
+                    yield None
+                total_count += count
+        else:
+            yield from in_sql_queries
+
+    res = []
+    size_fetched = 0
+    for q in gen():
+        if q is None or size and size_fetched >= size:
+            # before or after hit window - add placeholder for resource
+            res.append(None)
+        else:
+            if paged:
+                if size:
+                    resource_query = q.add_size(size - size_fetched).to_string(paged=True)
+                else:
+                    raise RuntimeError("paged is literally defined as 'size is not None'")
             else:
-                (sql_query, params) = resource_query[0]
-                with get_cursor(config) as cursor:
-                    result_columns, result = fetchall(cursor, sql_query, params)
+                resource_query = q.to_string(paged=False)
+            (sql_query, params) = resource_query[0]
+            with get_cursor(config) as cursor:
+                result_columns, result = fetchall(cursor, sql_query, params)
 
+            if paged:
                 size_fetched += len(result)
 
-                new_result = []
-                for row in result:
-                    new_row = []
-                    for i, column in enumerate(result_columns):
-                        if isinstance(request, CountRequest) and i > len(request.compile):
-                            # for statistics, data shown but not used in compile are returned in a column
-                            # in JSON format. in the JSON, there are counts for each level and possibly values
-                            if row[i] is None:
-                                # this can happen if there are zero hits
-                                entries_data = []
-                            else:
-                                entries_data = json.loads(str(row[i]))
-                            for elem in entries_data:
-                                for key in elem:
-                                    if key not in [request.columns[0], "count"]:
-                                        elem[key] = json.loads(str(elem[key]))
-                                        #  elem[key] is a list. Each element in elem[key] is
-                                        # an object with keys <field> and count, if <field> is a collection,
-                                        # the value must be separated
-                                        field = request.columns[1]
-                                        if field in collection_fields:
-                                            for x in elem[key]:
-                                                if x[field]:
-                                                    vals = x[field].split(ELEMENT_SEPARATOR)
-                                                    if field in table_fields:
-                                                        x[field] = create_table_rows(table_fields[field], vals)
-                                                    else:
-                                                        x[field] = vals
-                                                else:
-                                                    x[field] = []
-                            new_row.append(entries_data)
-                        elif column == "count":
-                            new_row.append(int(row[i]))
-                        elif column in collection_fields:
-                            vals = row[i].split(ELEMENT_SEPARATOR) if row[i] else []
-                            if column in table_fields:
-                                # TODO does not parse booleans
-                                new_row.append(create_table_rows(table_fields[column], vals))
-                            else:
-                                if column in bool_fields:
-                                    vals = [val == 1 for val in vals]
-                                new_row.append(vals)
-                        else:
-                            res = row[i]
-                            if column in bool_fields:
-                                # parse boolean
-                                res = res == 1
-                            new_row.append(res)
-                    new_result.append(new_row)
-                yield (result_columns, new_result)
+            new_result = []
+            for row in result:
+                new_row = _handle_entry_row(
+                    result_columns,
+                    row,
+                    bool_fields=bool_fields,
+                    collection_fields=collection_fields,
+                    table_fields=table_fields,
+                    request=request,
+                )
+                new_result.append(new_row)
+            res.append((result_columns, new_result))
 
-    return res(), pagination_state
+    return res
+
+
+def _handle_entry_row(
+    result_columns: list[str],
+    row,
+    bool_fields: Iterable = (),
+    collection_fields: Iterable = (),
+    table_fields: dict[str, list[str]] = {},
+    request: Request = Request(),
+) -> list[Any]:
+    """
+    Parse the values for a row in the result set.
+
+    if request isinstance of CountRequest special handling is done to
+    parse the data for the columns not in compile
+    """
+    new_row = []
+    for i, column in enumerate(result_columns):
+        if isinstance(request, CountRequest) and i > len(request.compile):
+            # for statistics, data shown but not used in compile are returned in a column
+            # in JSON format. in the JSON, there are counts for each level and possibly values
+            if row[i] is None:
+                # this can happen if there are zero hits
+                entries_data = []
+            else:
+                entries_data = json.loads(str(row[i]))
+            for elem in entries_data:
+                for key in elem:
+                    if key not in [request.columns[0], "count"]:
+                        elem[key] = json.loads(str(elem[key]))
+                        #  elem[key] is a list. Each element in elem[key] is
+                        # an object with keys <field> and count, if <field> is a collection,
+                        # the value must be separated
+                        field = request.columns[1]
+                        if field in collection_fields:
+                            for x in elem[key]:
+                                if x[field]:
+                                    vals = x[field].split(ELEMENT_SEPARATOR)
+                                    if field in table_fields:
+                                        x[field] = _create_table_rows(table_fields[field], vals)
+                                    else:
+                                        x[field] = vals
+                                else:
+                                    x[field] = []
+            new_row.append(entries_data)
+        elif column == "count":
+            new_row.append(int(row[i]))
+        elif column in collection_fields:
+            vals = row[i].split(ELEMENT_SEPARATOR) if row[i] else []
+            if column in table_fields:
+                # TODO does not parse booleans
+                new_row.append(_create_table_rows(table_fields[column], vals))
+            else:
+                if column in bool_fields:
+                    vals = [val == 1 for val in vals]
+                new_row.append(vals)
+        else:
+            res = row[i]
+            if column in bool_fields:
+                # parse boolean
+                res = res == 1
+            new_row.append(res)
+    return new_row
+
+
+def _create_table_rows(keys: Iterable[str], vals: list[str]) -> list[dict[str, Any]]:
+    """
+    This takes a list of values to turn into objects for tables rows when field.type == "table"
+    """
+    return [dict(zip(keys, val.split(FIELD_SEPARATOR))) for val in vals]

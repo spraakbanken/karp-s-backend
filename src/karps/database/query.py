@@ -75,6 +75,9 @@ class SQLQuery:
         return self
 
     def from_page(self, page):
+        """
+        TODO: not PAGE
+        """
         self._from = page
         return self
 

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Sequence
 
 import pydantic
+from pydantic.json_schema import SkipJsonSchema
 
 from karps.errors import errors
 
@@ -35,14 +36,14 @@ class SearchResultV1(BaseModel):
 
 class SearchResult(BaseModel):
     hits: list[HitResponse]
-    pagination_state: str | None
+    pagination_state: str | SkipJsonSchema[None] = pydantic.Field(None, title="Pagination state")
 
 
 class SearchStatsResult(BaseModel):
     resource_hits: dict[str, int]
     resource_order: list[str]
     total: int
-    pagination_state: str | None = None
+    pagination_state: str = pydantic.Field(title="Pagination state")
 
 
 class UserErrorResult(BaseModel):

@@ -315,20 +315,12 @@
               'type': 'array',
             }),
             'paginationState': dict({
-              'anyOf': list([
-                dict({
-                  'type': 'string',
-                }),
-                dict({
-                  'type': 'null',
-                }),
-              ]),
-              'title': 'Paginationstate',
+              'title': 'Pagination state',
+              'type': 'string',
             }),
           }),
           'required': list([
             'hits',
-            'paginationState',
           ]),
           'title': 'SearchResult',
           'type': 'object',
@@ -336,15 +328,8 @@
         'SearchStatsResult': dict({
           'properties': dict({
             'paginationState': dict({
-              'anyOf': list([
-                dict({
-                  'type': 'string',
-                }),
-                dict({
-                  'type': 'null',
-                }),
-              ]),
-              'title': 'Paginationstate',
+              'title': 'Pagination state',
+              'type': 'string',
             }),
             'resourceHits': dict({
               'additionalProperties': dict({
@@ -369,6 +354,7 @@
             'resourceHits',
             'resourceOrder',
             'total',
+            'paginationState',
           ]),
           'title': 'SearchStatsResult',
           'type': 'object',
@@ -748,11 +734,13 @@
             
             ### Pagination state
             
-            Each request to search returns a field called `paginationState`. It contains data used to speed up the paging,
-            such as the hit distribution across resources. It is not needed when `from` is 0. Send the unmodified value back as a
-            query parameter to get the speedup.
+            `paginationState` is returned by `/search/stats`. It contains information that can be used to speed up requests to `/search`
+            when `from` is not 0. It is sent as a query parameter and then also returned by this endpoint.
             
-            Get an inital pagination state from `/search/stats` to also speed up initial page requests when `from` is not 0.
+            If `paginationState` is not given, it will not be sent back either. `paginationState` does not affect the result, only speed.
+            
+            The inital value is returned by [Search statistics](#operation/do_search_stats_search_stats_get). Subsequent requests should use `paginationState` returned by this endpoint
+            (no changes are being made by `/search` at this moment, but clients following these instructions will get future speedups automatically).
           ''',
           'operationId': 'do_search_search_get',
           'parameters': list([
@@ -889,9 +877,9 @@
           'description': '''
             Returns the hit distribution across resources.
             
-            Combine this endpoint with `/search`, using the same `q` and `resources`, to
+            Combine this endpoint with [Search](#operation/do_search_search_get), using the same `q` and `resources`, to
             get the hits + the distribution. This endpoint also returns `paginationState`
-            which may be used in `/search` (again, for the same parameters).
+            which may be used in [Search](#operation/do_search_search_get) (again, for the same parameters).
           ''',
           'operationId': 'do_search_stats_search_stats_get',
           'parameters': list([
@@ -969,7 +957,7 @@
               ]),
             }),
           ]),
-          'summary': 'Search stats',
+          'summary': 'Search statistics',
         }),
       }),
     }),
