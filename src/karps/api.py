@@ -175,7 +175,7 @@ def get_list_param(alias: str, title: str, description: str):
     return inner
 
 
-def get_columns_param(name: str):
+def get_columns_param():
     def twotuple(elems: Sequence[str]) -> tuple[str, str]:
         if len(elems) != 2:
             raise errors.UserError("Columns parameter is wrongly formatted")
@@ -372,7 +372,7 @@ def do_count(
     compile: list[str] = Depends(
         get_list_param(alias="compile", title="Compile on", description=compile_param_description)
     ),
-    columns: list[tuple[str, str]] = Depends(get_columns_param("columns")),
+    columns: list[tuple[str, str]] = Depends(get_columns_param()),
     sort: list[tuple[str, str]] = Depends(get_sort_param()),
 ) -> Response:
     """
