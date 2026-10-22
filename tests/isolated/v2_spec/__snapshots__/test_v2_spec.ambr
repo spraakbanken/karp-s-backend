@@ -315,8 +315,15 @@
               'type': 'array',
             }),
             'paginationState': dict({
+              'anyOf': list([
+                dict({
+                  'type': 'string',
+                }),
+                dict({
+                  'type': 'null',
+                }),
+              ]),
               'title': 'Paginationstate',
-              'type': 'string',
             }),
           }),
           'required': list([
