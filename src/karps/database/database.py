@@ -350,7 +350,7 @@ def run_paged_searches(
                     # offset within resource
                     from_in_resource = _from - total_count
                     yield q.from_page(from_in_resource)
-                elif count != 0 and _from <= total_count + count:
+                elif count != 0 and _from < total_count + count:
                     # possible future pages
                     yield q
                 else:
