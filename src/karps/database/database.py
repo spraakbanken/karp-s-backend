@@ -7,11 +7,11 @@ import mysql.connector
 from mysql.connector.abstracts import MySQLConnectionAbstract
 from mysql.connector.cursor import MySQLCursor
 
-from karps.config import Env, MainConfig, ResourceConfig
+from karps.config import Env, Field, MainConfig, ResourceConfig
 from karps.errors.errors import GroupConcatError, UserError
 from karps.logging import get_sql_logger
 from karps.models import CountRequest, Request
-from karps.query.query import Query, get_query
+from karps.query.query import Query, ReadyQuery, get_query
 from karps.database.query import ELEMENT_SEPARATOR, FIELD_SEPARATOR, SQLQuery, select
 
 
@@ -83,22 +83,63 @@ def _check_sort_allowed(resource_config, sort):
             raise UserError(f'Sort by "{field}" is not supported in "{resource_config.resource_id}"')
 
 
-def _get_data_selection(resource_config: ResourceConfig, selection: Iterable[str]) -> list[tuple[str, str | None]]:
+def _get_data_selection(
+    main_config: MainConfig, resource_config: ResourceConfig, selection: Iterable[str]
+) -> list[tuple[str | ReadyQuery, str | None]]:
     """
     Takes a resource configuration and the requested selection and returns the selection to be used
     along with any needed aliases. If selection is ["*"] all fields in resource will be selected
     """
-    sel: list[tuple[str, str | None]] | None = None
+    sel: list[tuple[str | ReadyQuery, str | None]] | None = None
+
+    collection_fields: list[Field] = []
+    field_lookup = main_config.fields
+
+    sel = []
     if "*" in selection:
-        sel = [(field.name, None) for field in resource_config.fields]
+        for resource_field in resource_config.fields:
+            field = field_lookup[resource_field.name]
+            if field.collection:
+                collection_fields.append(field)
+            else:
+                sel.append((resource_field.name, None))
     else:
-        # don't send in resource_id here since it is not actually a column
-        sel = [(col, None) for col in selection if col not in ["resource_id", "entry_word"]]
+        for col in selection:
+            # don't send in resource_id here since it is not actually a column
+            if col not in ["resource_id", "entry_word"]:
+                field = field_lookup[col]
+                if field.collection:
+                    collection_fields.append(field)
+                else:
+                    sel.append((col, None))
 
     if "resource_id" in selection:
         sel.append((f"'{resource_config.resource_id}'", "resource_id"))
     if "entry_word" in selection:
         sel.append((resource_config.entry_word.field, "entry_word"))
+
+    for field in collection_fields:
+        if field.fields:
+            object_field_names = [field_name for field_name in field.fields]
+            concat_ws: str = f"CONCAT_WS('{FIELD_SEPARATOR}', {','.join([f'`{inner_field_name}`' for inner_field_name in object_field_names])})"
+        else:
+            concat_ws = field.name
+
+        inner_query = (
+            select(
+                [
+                    (
+                        f"GROUP_CONCAT({concat_ws} ORDER BY __parent_id SEPARATOR '{ELEMENT_SEPARATOR}')",
+                        field.name,
+                    ),
+                ]
+            )
+            .from_table(f"{resource_config.resource_id}__{field.name}")
+            .where(("__parent_id = __id", ()))
+            .group_by(["__parent_id"])
+            .to_string()[0]
+        )
+        sel.append((inner_query, field.name))
     return sel
 
 
@@ -111,7 +152,8 @@ def _get_search(
 ) -> SQLQuery | None:
     fields = main_config.fields
 
-    sel = _get_data_selection(resource_config, selection)
+    sel = _get_data_selection(main_config, resource_config, selection)
+
     sql_q = select(sel).from_table(resource_config.resource_id)
 
     # get sql where clause from query
@@ -142,7 +184,6 @@ def _get_search(
             aliases = [alias for col, alias in sel if col == field]
             if aliases:
                 where_kwarg["alias"] = aliases[0]
-            sql_q.join(field, **where_kwarg)
     if main_query:
         sql_q.where(main_query)
 

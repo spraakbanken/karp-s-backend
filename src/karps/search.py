@@ -6,7 +6,6 @@ from karps.config import (
     Env,
     MainConfig,
     ResourceConfig,
-    format_hit,
     ensure_fields_exist,
     get_bool_fields,
     get_collection_fields,
@@ -64,13 +63,10 @@ def search(
         if resource_hit is None:
             continue
         page_exists = True
-        (_, hits) = resource_hit
+        (columns, hits) = resource_hit
         hits = [
             HitResponse(
-                **{
-                    "entry": format_hit(main_config, resource_config, hit),
-                    "resource_id": resource_config.resource_id,
-                }
+                entry={column: val for column, val in zip(columns, hit)}, resource_id=resource_config.resource_id
             )
             for hit in hits
         ]

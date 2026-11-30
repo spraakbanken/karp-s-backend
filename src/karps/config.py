@@ -285,19 +285,6 @@ def load_config(env: Env) -> MainConfig:
     return MainConfig(**main)
 
 
-def format_hit(
-    main_config: MainConfig, resource_config: ResourceConfig, hit: list[str | int | bool | None]
-) -> dict[str, object]:
-    field_lookup = main_config.fields
-
-    def fmt():
-        for resource_field, val in zip(resource_config.fields, hit):
-            field = field_lookup[resource_field.name]
-            yield field.name, val
-
-    return dict(fmt())
-
-
 def ensure_fields_exist(resources: list[ResourceConfig], fields: Iterable[str]):
     """
     Used in statistics for compile/column param. Queries are allowed to use fields not available in all resources

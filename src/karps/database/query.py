@@ -9,7 +9,7 @@ FIELD_SEPARATOR = "\u001e"
 
 
 class SQLQuery:
-    def __init__(self, selection: Sequence[tuple[str, str]]):
+    def __init__(self, selection: Sequence[tuple[str | ReadyQuery, str | None]]):
         # tuple pair represents value (1) AS alias (2)
         self.selection = selection
         self.table = None
@@ -51,11 +51,10 @@ class SQLQuery:
         """
         if not field_names:
             field_names = [field]
-        if where:
-            # TODO should alias be used here also
-            self.joins.append((field, where, field_names, count))
-        else:
-            self.data_joins[field] = (alias, field_names)
+        if not where:
+            raise RuntimeError("Should not happen")
+        # TODO should alias be used here also
+        self.joins.append((field, where, field_names, count))
         return self
 
     def group_by(self, fields: Sequence[str]):
@@ -107,31 +106,6 @@ class SQLQuery:
                 ctes.append(where_cte)
                 params.extend(inner_params)
 
-        if not count:
-            for join_field, join in self.data_joins.items():
-                join_name = f"`{join[0]}`" if join[0] else f"`{join_field}`"
-                if len(join[1]) > 1:
-                    concat_ws = f"CONCAT_WS('{FIELD_SEPARATOR}', {','.join([f'`{inner_field_name}`' for inner_field_name in join[1]])})"
-                else:
-                    concat_ws = join_name
-                # TODO add table name to name of cte?
-                q_str, inner_params = (
-                    select(
-                        [
-                            ("__parent_id", None),
-                            (
-                                f"GROUP_CONCAT({concat_ws} ORDER BY __parent_id SEPARATOR '{ELEMENT_SEPARATOR}')",
-                                join_name,
-                            ),
-                        ]
-                    )
-                    .from_table(f"{self.table}__{join_field}")
-                    .group_by(["__parent_id"])
-                    .to_string()[0]
-                )
-                data_cte = f"`{join_field}__data` AS (" + q_str + ")"
-                ctes.append(data_cte)
-                params.extend(inner_params)
         return ctes, params
 
     def to_string(self, paged=False, top_level=True) -> tuple[ReadyQuery, ReadyQuery | None]:
@@ -190,7 +164,12 @@ class SQLQuery:
                         or value[0:6] == "IFNULL"
                     ):
                         v = value
+                    elif isinstance(value, tuple):
+                        # inner select
+                        v = f"({value[0]})"
+                        params.extend(value[1])
                     else:
+                        # actual field name
                         v = f"`{value}`"
 
                     if alias:
@@ -214,14 +193,6 @@ class SQLQuery:
                 raise RuntimeError("error in SQL generation")
 
             table_prefix = f"`{self.table}`." if self.table else ""
-
-            # use left joins for data fetching (skip when just counting rows)
-            if not count:
-                # add in joins needed for data from CTE:s
-                for join_field in self.data_joins:
-                    # use alias or field name
-                    name = self.data_joins[join_field][0] or join_field
-                    s += f" LEFT JOIN `{name}__data` ON `{name}__data`.__parent_id = {table_prefix}__id"
 
             if self.where_clause:
                 where_str, where_params = self.where_clause
@@ -250,5 +221,5 @@ class SQLQuery:
         return inner(), inner(count=True) if paged and top_level else None
 
 
-def select(selection) -> SQLQuery:
+def select(selection: Sequence[tuple[str | ReadyQuery, str | None]]) -> SQLQuery:
     return SQLQuery(selection)
