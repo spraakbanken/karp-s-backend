@@ -119,18 +119,19 @@ def _get_data_selection(
         sel.append((resource_config.entry_word.field, "entry_word"))
 
     for field in collection_fields:
+        quoted_name = f"`{field.name}`"
         if field.fields:
             object_field_names = [field_name for field_name in field.fields]
             concat_ws: str = f"CONCAT_WS('{FIELD_SEPARATOR}', {','.join([f'`{inner_field_name}`' for inner_field_name in object_field_names])})"
         else:
-            concat_ws = field.name
+            concat_ws = quoted_name
 
         inner_query = (
             select(
                 [
                     (
                         f"GROUP_CONCAT({concat_ws} ORDER BY __parent_id SEPARATOR '{ELEMENT_SEPARATOR}')",
-                        field.name,
+                        quoted_name,
                     ),
                 ]
             )
@@ -139,7 +140,7 @@ def _get_data_selection(
             .group_by(["__parent_id"])
             .to_string()[0]
         )
-        sel.append((inner_query, field.name))
+        sel.append((inner_query, quoted_name))
     return sel
 
 
